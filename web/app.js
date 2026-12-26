@@ -112,9 +112,9 @@ $("accountForm").addEventListener("submit", async (e) => {
       if (auth.data.user && !auth.data.session) {
         throw new Error("Check your email to confirm the account, then log in.");
       }
-      // save profile row (RLS: users can only touch their own row)
+      // save profile row (RLS: users can only touch their own row; PK is id)
       await state.sb.from("profiles").upsert({
-        user_id: auth.data.user.id,
+        id: auth.data.user.id,
         address: $("sAddress").value,
         diet: $("sDiet").value,
         allergens: $("sAllergens").value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),

@@ -11,6 +11,7 @@ import { TOOL_TIERS } from "./tiers.js";
 import { normalizeAllergens } from "./policy.js";
 import type { AuthContext } from "./auth.js";
 import { registerWeb } from "./web.js";
+import { resolveSupabaseAuth, isSupabaseJwt } from "./supabase.js";
 
 const VERSION = "1.1.0";
 
@@ -129,14 +130,18 @@ function createApp(runtime: Runtime) {
     });
   });
 
-  const authenticate = (req: express.Request): AuthContext | null => {
+  const authenticate = async (req: express.Request): Promise<AuthContext | null> => {
     const header = req.headers.authorization;
     if (!header) return null;
     const match = /^Bearer\s+(\S+)\s*$/i.exec(header.trim());
     if (!match) return null;
-    const resolved = runtime.store.resolveEvalToken(match[1]);
-    if (!resolved) return null;
-    return { userId: resolved.userId, profile: resolved.profile };
+    const token = match[1];
+    // Organizer/eval tokens (tg_…) — in-memory fresh users.
+    const resolved = runtime.store.resolveEvalToken(token);
+    if (resolved) return { userId: resolved.userId, profile: resolved.profile };
+    // Supabase JWTs — real signed-up users (email + password auth).
+    if (isSupabaseJwt(token)) return await resolveSupabaseAuth(token);
+    return null;
   };
 
   const unauthorized = (res: express.Response): void => {
@@ -150,8 +155,8 @@ function createApp(runtime: Runtime) {
   // Genie web app (static UI + SSE chat + cart/order panels)
   registerWeb(app, runtime, authenticate);
 
-  app.get("/audit", (req, res) => {
-    const auth = authenticate(req);
+  app.get("/audit", async (req, res) => {
+    const auth = await authenticate(req);
     if (!auth) {
       unauthorized(res);
       return;
@@ -164,7 +169,7 @@ function createApp(runtime: Runtime) {
 
   // ---- Streamable HTTP (stateless): one MCP server per request, bearer auth ----
   app.post("/mcp", async (req, res) => {
-    const auth = authenticate(req);
+    const auth = await authenticate(req);
     if (!auth) {
       unauthorized(res);
       return;
@@ -189,8 +194,8 @@ function createApp(runtime: Runtime) {
     }
   });
 
-  const methodNotAllowed = (req: express.Request, res: express.Response) => {
-    if (!authenticate(req)) {
+  const methodNotAllowed = async (req: express.Request, res: express.Response) => {
+    if (!(await authenticate(req))) {
       unauthorized(res);
       return;
     }
@@ -206,7 +211,7 @@ function createApp(runtime: Runtime) {
   // ---- Legacy HTTP+SSE transport for older MCP clients ----
   const sseSessions = new Map<string, { transport: SSEServerTransport; server: McpServer }>();
   app.get("/sse", async (req, res) => {
-    const auth = authenticate(req);
+    const auth = await authenticate(req);
     if (!auth) {
       unauthorized(res);
       return;

@@ -49,7 +49,7 @@ function profileOf(auth: AuthContext): Profile {
 export function registerWeb(
   app: express.Express,
   runtime: Runtime,
-  authenticate: (req: express.Request) => AuthContext | null,
+  authenticate: (req: express.Request) => Promise<AuthContext | null>,
 ): void {
   const chatSessions = new Map<string, ChatSession>();
 
@@ -75,7 +75,7 @@ export function registerWeb(
 
   app.post("/api/chat", async (req, res) => {
     sweep();
-    const auth = authenticate(req);
+    const auth = await authenticate(req);
     if (!auth) {
       res.status(401).json({ error: "UNAUTHORIZED", message: "Sign in or start a guest session first." });
       return;
@@ -146,7 +146,7 @@ export function registerWeb(
   /* ---------------- cart + order panels ---------------- */
 
   app.get("/api/cart", async (req, res) => {
-    const auth = authenticate(req);
+    const auth = await authenticate(req);
     if (!auth) {
       res.status(401).json({ error: "UNAUTHORIZED" });
       return;
@@ -158,7 +158,7 @@ export function registerWeb(
   });
 
   app.get("/api/orders", async (req, res) => {
-    const auth = authenticate(req);
+    const auth = await authenticate(req);
     if (!auth) {
       res.status(401).json({ error: "UNAUTHORIZED" });
       return;
