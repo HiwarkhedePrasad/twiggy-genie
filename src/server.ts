@@ -10,6 +10,7 @@ import { registerTools } from "./tools.js";
 import { TOOL_TIERS } from "./tiers.js";
 import { normalizeAllergens } from "./policy.js";
 import type { AuthContext } from "./auth.js";
+import { registerWeb } from "./web.js";
 
 const VERSION = "1.1.0";
 
@@ -46,7 +47,7 @@ function createApp(runtime: Runtime) {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
-  app.get("/", (_req, res) => {
+  app.get("/api/info", (_req, res) => {
     res.json({
       name: "Twiggy Genie MCP",
       version: VERSION,
@@ -145,6 +146,9 @@ function createApp(runtime: Runtime) {
       message: "Provide Authorization: Bearer <token>. Get a test token with POST /api/eval/token.",
     });
   };
+
+  // Genie web app (static UI + SSE chat + cart/order panels)
+  registerWeb(app, runtime, authenticate);
 
   app.get("/audit", (req, res) => {
     const auth = authenticate(req);

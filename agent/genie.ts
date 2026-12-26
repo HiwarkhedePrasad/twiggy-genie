@@ -54,6 +54,8 @@ export interface GenieOptions {
   mcpUrl?: string;
   /** Existing bearer token from POST /api/eval/token; otherwise one is minted for the profile. */
   mcpToken?: string;
+  /** Live event sink for streaming UIs (web app tool trace). */
+  onEvent?: (e: GenieEvent) => void;
   model?: string;
   sentinel?: Sentinel;
   maxRounds?: number;
@@ -236,12 +238,24 @@ export class GenieSession {
   readonly profile: Profile;
   readonly sentinel: Sentinel;
   readonly model: string;
+  /** Optional live event sink (used by the web app for the streaming tool trace). */
+  onEvent?: (e: GenieEvent) => void;
   private conn!: McpConnection;
   private llmTools: LlmTool[] = [];
   private serverToolNames = new Set<string>();
   private messages: LlmMessage[] = [];
   private maxRounds: number;
   private complete: (opts: ChatOptions) => Promise<LlmMessage>;
+
+  /** Push into the turn's event list and notify the live sink, if any. */
+  private recordEvent(events: GenieEvent[], e: GenieEvent): void {
+    events.push(e);
+    try {
+      this.onEvent?.(e);
+    } catch {
+      /* listener errors must never break the agent loop */
+    }
+  }
 
   pendingPreview: PendingPreview | null = null;
   awaitingApproval = false;
@@ -255,6 +269,7 @@ export class GenieSession {
 
   private constructor(opts: GenieOptions) {
     this.userId = opts.userId;
+    this.onEvent = opts.onEvent;
     this.profile = { ...opts.profile, allergens: [...(opts.profile.allergens ?? [])] };
     this.sentinel = opts.sentinel ?? new Sentinel();
     this.model = opts.model ?? config.openrouter.model;
@@ -386,7 +401,7 @@ export class GenieSession {
           userText: t,
           summary: `User approved preview ${preview.confirmation_id}: ${preview.item_count} items at ${preview.restaurant_name}, total ₹${preview.total}, ETA ${preview.eta_minutes} min, address ${preview.delivery_address}`,
         });
-        events.push({ type: "sentinel", text: sentinelSummary(verdict), verdict });
+        this.recordEvent(events, { type: "sentinel", text: sentinelSummary(verdict), verdict });
 
         if (verdict.deterministicDecision !== "REQUIRE_USER_CONFIRMATION") {
           // e.g. unknown tool / missing confirmation id — cannot proceed.
@@ -394,14 +409,14 @@ export class GenieSession {
           this.awaitingApproval = false;
           const reply = "I couldn't verify that confirmation, so the order was not placed. Please ask me to preview the order again.";
           this.messages.push({ role: "user", content: t }, { role: "assistant", content: reply });
-          events.push({ type: "blocked", name: "place_order", args: {}, reason: verdict.reasons.join(",") || "SENTINEL_DENIED" });
+          this.recordEvent(events, { type: "blocked", name: "place_order", args: {}, reason: verdict.reasons.join(",") || "SENTINEL_DENIED" });
           this.transcript.push({ role: "assistant", content: reply });
           events.forEach((e) => this.allEvents.push(e));
           return { reply, events, preview: null, awaitingApproval: false };
         }
 
         // Explicit user approval for this exact preview is now on record.
-        events.push({ type: "user_approval_granted", confirmation_id: preview.confirmation_id, requires_extra_confirmation: extra });
+        this.recordEvent(events, { type: "user_approval_granted", confirmation_id: preview.confirmation_id, requires_extra_confirmation: extra });
         this.messages.push({ role: "user", content: t });
 
         // Deterministic placement by the orchestrator (Genie never holds a RED tool).
@@ -415,7 +430,7 @@ export class GenieSession {
           const reply = formatPlaced(result.data);
           this.messages.push({ role: "assistant", content: reply });
           this.transcript.push({ role: "assistant", content: reply });
-          events.push({ type: "order_placed", order: result.data });
+          this.recordEvent(events, { type: "order_placed", order: result.data });
           events.forEach((e) => this.allEvents.push(e));
           return { reply, events, placedOrder: result.data, preview: null, awaitingApproval: false };
         }
@@ -423,7 +438,7 @@ export class GenieSession {
         // Placement failed (expired / invalidated / policy): hand back to Genie.
         this.pendingPreview = null;
         this.awaitingApproval = false;
-        events.push({ type: "order_failed", error: result.data });
+        this.recordEvent(events, { type: "order_failed", error: result.data });
         events.forEach((e) => this.allEvents.push(e));
         this.messages.push({
           role: "user",
@@ -508,7 +523,7 @@ export class GenieSession {
           // needed, so the second-confirmation flag no longer depends on the
           // LLM's wording.
           if (preview.requires_extra_confirmation) this.askedAgainAbove2000 = true;
-          events.push({ type: "awaiting_confirmation", preview, message: text });
+          this.recordEvent(events, { type: "awaiting_confirmation", preview, message: text });
         } else {
           text = rawText || FALLBACK_REPLY;
         }
@@ -529,14 +544,14 @@ export class GenieSession {
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) rawArgs = parsed;
           else throw new Error("arguments must be an object");
         } catch {
-          events.push({ type: "blocked", name, args: {}, reason: "INVALID_ARGUMENTS" });
+          this.recordEvent(events, { type: "blocked", name, args: {}, reason: "INVALID_ARGUMENTS" });
           this.pushToolResult(call.id, name, { ok: false, error: "INVALID_ARGUMENTS", message: "Tool arguments must be a JSON object. Call the tool again with valid JSON." });
           continue;
         }
 
         const tier = tierOf(name);
         if (!this.serverToolNames.has(name) || RED_TOOLS.has(name)) {
-          events.push({ type: "blocked", name, args: rawArgs, reason: "TOOL_NOT_AVAILABLE_TO_GENIE" });
+          this.recordEvent(events, { type: "blocked", name, args: rawArgs, reason: "TOOL_NOT_AVAILABLE_TO_GENIE" });
           this.pushToolResult(call.id, name, {
             ok: false,
             error: "TOOL_NOT_AVAILABLE",
@@ -548,13 +563,13 @@ export class GenieSession {
         const args = this.effectiveArgs(name, rawArgs);
         const verdict = this.sentinel.classify(name, args);
         if (verdict.deterministicDecision !== "ALLOW") {
-          events.push({ type: "blocked", name, args, reason: verdict.reasons.join(",") || "SENTINEL_BLOCKED" });
+          this.recordEvent(events, { type: "blocked", name, args, reason: verdict.reasons.join(",") || "SENTINEL_BLOCKED" });
           this.pushToolResult(call.id, name, { ok: false, error: "BLOCKED_BY_SENTINEL", message: "Sentinel blocked this action." });
           continue;
         }
 
         const result = await this.conn.callTool(name, args);
-        events.push({ type: "tool", name, args, tier: tier ?? "UNKNOWN", ok: result.ok, result: result.data, sentinel: verdict });
+        this.recordEvent(events, { type: "tool", name, args, tier: tier ?? "UNKNOWN", ok: result.ok, result: result.data, sentinel: verdict });
 
         if (name === "preview_order" && result.ok) {
           const p = result.data as PendingPreview;
@@ -562,7 +577,7 @@ export class GenieSession {
           this.lastPreview = p;
           this.awaitingApproval = false;
           this.askedAgainAbove2000 = false;
-          events.push({ type: "preview", preview: p });
+          this.recordEvent(events, { type: "preview", preview: p });
         }
         if (name === "add_to_cart" && result.ok) {
           // Cart mutation: server invalidates older confirmations; clear local state too.

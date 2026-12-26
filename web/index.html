@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy Genie — order food over MCP</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧞</text></svg>" />
+</head>
+<body>
+  <!-- ============ AUTH SCREEN ============ -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand">🧞 Twiggy Genie</div>
+      <p class="tagline">Order food from Genie — the safe MCP food agent. Every price computed in a sandbox, never by the LLM.</p>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="guest">Guest demo</button>
+        <button class="tab" data-tab="account" id="tabAccount">Account</button>
+      </div>
+
+      <!-- Guest: mint an eval token straight from the organizer contract endpoint -->
+      <form id="guestForm" class="auth-form active">
+        <label>Diet
+          <select id="gDiet" required>
+            <option value="veg">Vegetarian</option>
+            <option value="eggetarian">Eggetarian</option>
+            <option value="nonveg">Non-veg</option>
+            <option value="jain">Jain</option>
+          </select>
+        </label>
+        <label>City
+          <select id="gCity" required>
+            <option>Bengaluru</option>
+            <option>Mumbai</option>
+            <option>Delhi</option>
+            <option>Hyderabad</option>
+            <option>Pune</option>
+            <option>Chennai</option>
+          </select>
+        </label>
+        <label>Allergens
+          <div class="chips" id="gAllergens">
+            <span class="chip" data-v="peanut">peanut</span>
+            <span class="chip" data-v="dairy">dairy</span>
+            <span class="chip" data-v="gluten">gluten</span>
+            <span class="chip" data-v="egg">egg</span>
+            <span class="chip" data-v="soy">soy</span>
+            <span class="chip" data-v="shellfish">shellfish</span>
+            <span class="chip" data-v="tree_nut">tree nuts</span>
+          </div>
+        </label>
+        <label>Budget ₹ <input id="gBudget" type="number" min="0" step="50" placeholder="e.g. 500 (optional)" /></label>
+        <button type="submit" class="primary">Start demo session →</button>
+        <p class="fine">Creates a fresh user via <code>POST /api/eval/token</code> — the exact endpoint the organizers' tests use.</p>
+      </form>
+
+      <!-- Account: Supabase email/password -->
+      <form id="accountForm" class="auth-form" hidden>
+        <div class="subtabs">
+          <button type="button" class="subtab active" data-sub="login">Log in</button>
+          <button type="button" class="subtab" data-sub="signup">Sign up</button>
+        </div>
+        <div id="loginFields">
+          <label>Email <input id="aEmail" type="email" required autocomplete="email" /></label>
+          <label>Password <input id="aPass" type="password" required autocomplete="current-password" /></label>
+        </div>
+        <div id="signupFields" hidden>
+          <label>Email <input id="sEmail" type="email" required autocomplete="email" /></label>
+          <label>Password <input id="sPass" type="password" required minlength="6" autocomplete="new-password" /></label>
+          <label>Delivery address <input id="sAddress" type="text" placeholder="Flat, street, area" /></label>
+          <label>Diet
+            <select id="sDiet">
+              <option value="veg">Vegetarian</option>
+              <option value="eggetarian">Eggetarian</option>
+              <option value="nonveg">Non-veg</option>
+              <option value="jain">Jain</option>
+            </select>
+          </label>
+          <label>Allergens <input id="sAllergens" type="text" placeholder="peanut, dairy (comma separated)" /></label>
+          <label>Budget ₹ <input id="sBudget" type="number" min="0" step="50" placeholder="500" /></label>
+        </div>
+        <button type="submit" class="primary" id="accountSubmit">Log in</button>
+        <p class="fine" id="accountNote">Email + password auth via Supabase.</p>
+      </form>
+
+      <p class="error" id="authError" hidden></p>
+    </div>
+  </div>
+
+  <!-- ============ MAIN APP ============ -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand small">🧞 Twiggy Genie</div>
+      <div class="top-right">
+        <span id="modeBadge" class="badge">guest</span>
+        <span id="profileBadge" class="badge muted"></span>
+        <button id="logoutBtn" class="ghost">Log out</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- Chat -->
+      <section class="chat">
+        <div id="chatLog" class="chat-log">
+          <div class="msg assistant">
+            <div class="bubble">
+              Hi! I'm Genie 🧞 — tell me what you're hungry for. Try:
+              <em>“order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian”</em>.
+              I'll search, add to cart, and show you a preview before anything is placed.
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <textarea id="chatInput" rows="1" placeholder="e.g. two paneer tikka rolls under ₹400, medium spice"></textarea>
+          <button id="sendBtn" class="primary">Send</button>
+        </div>
+        <div class="hints">Multi-turn works: <em>“make it two”</em> · <em>“swap the paneer for something less spicy”</em> · <em>“track my order”</em></div>
+      </section>
+
+      <!-- Side panels -->
+      <aside class="side">
+        <div class="panel" id="cartPanel">
+          <h3>🛒 Cart</h3>
+          <div id="cartBody" class="panel-body"><p class="muted">Sign in to see your cart.</p></div>
+        </div>
+        <div class="panel" id="orderPanel">
+          <h3>📦 Order</h3>
+          <div id="orderBody" class="panel-body"><p class="muted">No active order.</p></div>
+        </div>
+        <div class="panel">
+          <h3>🛡️ Guardrails</h3>
+          <div class="panel-body">
+            <ul class="rules">
+              <li>Diet & allergens enforced in code</li>
+              <li>Prices from a worker-thread sandbox (integer paise)</li>
+              <li>Order only after your explicit “yes” to the preview</li>
+              <li>Second confirmation above ₹2,000</li>
+              <li>Injected menu text is stripped by the firewall</li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
