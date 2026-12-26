@@ -1,0 +1,20 @@
+[Unit]
+Description=Twiggy Genie MCP server (Genie Guard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=twiggy
+WorkingDirectory=/opt/twiggy-genie
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/twiggy-genie/dist/src/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/twiggy-genie/logs
+
+[Install]
+WantedBy=multi-user.target
