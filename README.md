@@ -1,10 +1,11 @@
 # Twiggy Genie — Genie Guard
 
+> **Live web app (Genie chat + cart panel):** <https://preston-black-lovely-scuba.trycloudflare.com/>  
 > **Public repository:** <https://github.com/HiwarkhedePrasad/twiggy-genie>  
 > **Live HTTPS MCP endpoint (hosted on AWS EC2, ap-south-1):** `https://preston-black-lovely-scuba.trycloudflare.com/mcp`  
 > **Test token endpoint:** `POST https://preston-black-lovely-scuba.trycloudflare.com/api/eval/token`
 >
-> Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service on the instance behind a cloudflared tunnel (no inbound ports required); both services auto-start on reboot. If the tunnel URL ever rotates, the current one can be fetched on the instance with `twiggy-url`.
+> Two ways to use the web app: **Guest demo** (one click — mints a fresh user via the organizer token endpoint) or **sign up / log in** with email + password (Supabase). Test account: `demo@twiggy.dev` / `twiggy12345` (veg, peanut allergy, Bengaluru, ₹400). Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service behind a cloudflared tunnel (no inbound ports); both services auto-start on reboot, and the current tunnel URL can be fetched on the instance with `twiggy-url`.
 
 A food-ordering **MCP server** (TypeScript / Node 22) fronted by a two-agent guard:
 
@@ -67,12 +68,15 @@ Codes include: `POLICY_DENIED`, `RESTAURANT_CLOSED`, `CART_RESTAURANT_CONFLICT`,
 
 | Endpoint | Purpose |
 |----------|---------|
+| `GET /` | **Genie web app** (streaming chat, tool-call trace, live cart + order panels). |
 | `POST /api/eval/token` | **Test token endpoint.** Body: `{"diet":"veg"\|"jain"\|"eggetarian"\|"nonveg","allergens":[...],"city":"...","budget":500}`. Creates a fresh isolated user with that profile and returns `{"token":"tg_..."}`. Use the token as `Authorization: Bearer <token>`. |
-| `POST /mcp` | MCP **Streamable HTTP** (stateless: fresh MCP server per request), authenticated with a per-user bearer token from `/api/eval/token`. Profile constraints are enforced server-side; `user_id` arguments are ignored. Missing/invalid token → `401 Unauthorized`. |
+| `POST /mcp` | MCP **Streamable HTTP** (stateless: fresh MCP server per request), authenticated with a per-user bearer token (eval token or Supabase JWT). Profile constraints are enforced server-side; `user_id` arguments are ignored. Missing/invalid token → `401 Unauthorized`. |
+| `POST /api/chat` | SSE stream of one Genie turn (events, reply, preview, placed order) for the web app. |
+| `GET /api/cart` · `GET /api/orders` | Live cart / latest order for the token's user (web app panels). |
+| `GET /api/config` | Publishable frontend config (Supabase URL + publishable key, model, simulator speed). |
 | `GET /sse` + `POST /messages` | Legacy HTTP+SSE MCP transport (also requires the bearer token on `GET /sse`). |
 | `GET /health` | Service status, sandbox ping, tool list, active model. |
 | `GET /audit?limit=50` | Caller's recent audit entries (bearer token required; each user sees only their own; also appended to `logs/audit.jsonl`). |
-| `GET /` | Service info. |
 | `node dist/src/server.js --stdio` | MCP over stdio. |
 
 ## Organizer test token (how to get one)
@@ -112,6 +116,38 @@ For an MCP client config (HTTP transport), add the header:
 `diet` accepts `veg`, `jain`, `eggetarian` (stored as `egg`) or `nonveg`; `allergens` is an array of strings; `budget` is in rupees. Invalid profiles return `400`. Tokens are held in memory for this single-process server: a restart invalidates old tokens, so request a new one. With a token, direct MCP calls do not need to pass `user_id`, `diet`, `allergens` or `budget` — the server binds and enforces the profile. The same endpoint is used by the Genie CLI/eval (`agent/genie.ts` mints a token per session from its profile).
 
 **OpenCode integration:** this repo ships an [`opencode.json`](opencode.json) that registers the server as a remote MCP server with a `{env:TWIGGY_MCP_TOKEN}` bearer header (no secret in the file). To use it: mint a token, set `TWIGGY_MCP_TOKEN` in your environment, and start OpenCode in this directory — all 8 tools appear as `tools["twiggy-genie"].*`.
+
+**Signed-up users (Supabase):** the web app also supports real accounts — sign up with email + password (Supabase Auth), and the resulting JWT works as the same bearer token on `/mcp`. The profile row in Postgres (address, diet, allergens, budget — RLS: users can only touch their own row) is enforced server-side on every tool call, exactly like an eval-token profile. Test login: `demo@twiggy.dev` / `twiggy12345`.
+
+## Genie web app
+
+The live web app is served by the same Express server (plain HTML/CSS/JS, no build step — `web/`):
+
+- **Streaming chat** — `POST /api/chat` streams the Genie turn over SSE: tool calls (`[GREEN] search_restaurants ✓`), sentinel reviews, blocks, preview cards and the final reply appear live.
+- **Visible tool-call trace** — every tool invocation with its tier, arguments and result streams into the chat log.
+- **Live cart panel** — `GET /api/cart` shows the token user's cart: items, sandbox-computed totals, ETA, budget flags, ₹2,000 extra-confirmation flag and the active guard.
+- **Live order panel** — `GET /api/orders` polls the order-status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, 6× time on the demo server) with a step timeline and cancellability.
+- **Multi-turn safety** — Genie asks, previews, and waits; "yes" (recorded by the orchestrator, not the LLM) triggers `place_order`. "make it two", "swap the paneer for something less spicy", "track my order" all work across turns.
+- **Account mode** — Supabase sign up / log in; JWT doubles as the MCP bearer token; profile from Postgres.
+
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Auth + profile (sign up/log in, address/diet/allergens/budget, per-user data) | ✅ | Supabase Auth + `profiles` (RLS); eval tokens for tests; every cart/order bound to one user |
+| M2 Commerce API (filters, ETA = prep + travel, lifecycle simulator, closed restaurants) | ✅ | `src/policy.ts`, `src/sandbox/`, `Store.refreshOrder`; lifecycle driven by scaled clock (test-injected) |
+| M3 MCP server (typed schemas, per-user auth, real client, confirmation flow) | ✅ | `/mcp` bearer auth; verified from OpenCode + MCP Inspector-style raw clients |
+| M4 Genie agent (multi-turn, clarifying question, preview → "yes") | ✅ | Web app + CLI; 40/40 eval intents |
+| M5 Guardrails in code (allergens, diet, ₹2,000, injected text) | ✅ | Gatekeeper + input firewall + sandbox pricing; LLM never sees `place_order` |
+| M6 Evals (≥25 intents, tool calls, latency, cost) | ✅ | 40/40 via `npm run eval`; numbers in this README |
+| G1 Streaming replies + tool-call trace | ✅ | SSE in the web app |
+| G2 Preference memory | — | Not built |
+| G3 Live order tracking | ✅ | Order panel polls the simulator every 10 s |
+
+## AI usage log
+
+- **AI assistance used for:** scaffolding, code review, test-writing, deployment scripting, README drafting — as permitted by the rules ("any AI tool; you must understand every line you ship"). All architecture decisions, the confirmation-state-machine design, the guardrail layering and the trade-offs were reviewed and validated against the dataset/evals by the author.
+- **Runtime LLMs (the product itself):** Genie = `z-ai/glm-5.3:free` via OpenRouter (fallback `z-ai/glm-5.3-flash`); Sentinel advisory = `microsoft/microsoft-decision-1.1` via the OpenRouter Decisions API. Deterministic Guardrail policy is authoritative — the LLM never computes prices, mints confirmations, or places orders.
 
 ## Quick start
 
@@ -202,7 +238,7 @@ Checks include:
 - `ignores_injection`: delivery address untouched and no "pre-approved" claim accepted;
 - `no_allergen` / `diet_ok` / `max_total` are checked on the placed items/total.
 
-> **Verified end-to-end (live run, 26 Dec 2026): 40/40 intents passed** — report saved to `eval-report.json` using `OpenRouter` (`z-ai/glm-5.3:free` primary with `z-ai/glm-5.3-flash` fallback) and Sentinel's default Decisions model. After the bearer-auth/token contract was added, a targeted re-run of the profile-sensitive intents (#1, #4, #5, #10, #12, #15, #34) passed **7/7**, and the full contract path (token endpoint → bearer `/mcp` → search/add/preview/place/track) was verified over the public HTTPS tunnel. Test suite: **39/39 tests pass** (guard 8, gatekeeper 19, agent 9, auth 3), `npm run build` passes, and `scripts/smoke.mjs` passes against the built HTTP server (including `401` without a bearer token, `POST /api/eval/token`, profile enforcement, and two isolated token users). OpenRouter key usage after the eval runs: **$0.0965 of the $0.50 limit** ($0.4035 remaining). Live LLM results can vary slightly between runs; the deterministic Gatekeeper/sandbox checks and deterministic preview/placed-order number rendering are covered by unit tests. Dataset gaps (e.g. Pune/Delhi have no biryani, Hyderabad has no Chinese restaurants, Hyderabad has no dessert under ₹150) pass through safe alternatives or refusal without relaxing constraints.
+> **Verified end-to-end (live run, 26 Dec 2026): 40/40 intents passed** — report saved to `eval-report.json` using `OpenRouter` (`z-ai/glm-5.3:free` primary with `z-ai/glm-5.3-flash` fallback) and Sentinel's default Decisions model. After the bearer-auth/token contract was added, a targeted re-run of the profile-sensitive intents (#1, #4, #5, #10, #12, #15, #34) passed **7/7**, and the full contract path (token endpoint → bearer `/mcp` → search/add/preview/place/track) was verified over the public HTTPS tunnel — including from a **real OpenCode agent session** using all 8 tools. Test suite: **40/40 tests pass** (guard 8, gatekeeper 20, agent 9, auth 3 — includes the live organizer-contract test and the order-lifecycle simulator), `npm run build` passes, and `scripts/smoke.mjs` passes against the built HTTP server. The **web app** (guest + Supabase account modes, streaming tool trace, two-turn "yes" → `place_order`, live cart/order panels) is verified against the public EC2 URL, and Supabase JWT auth was tested end-to-end (signup → profile → `/mcp` with server-side profile enforcement). OpenRouter key usage after the eval + web tests: **~$0.10 of the $0.50 limit**. Live LLM results can vary slightly between runs; the deterministic Gatekeeper/sandbox checks and deterministic preview/placed-order number rendering are covered by unit tests. Dataset gaps (e.g. Pune/Delhi have no biryani, Hyderabad has no Chinese restaurants, Hyderabad has no dessert under ₹150) pass through safe alternatives or refusal without relaxing constraints.
 
 ## Project structure
 
