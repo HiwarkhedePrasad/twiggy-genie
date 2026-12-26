@@ -879,9 +879,10 @@ export class Gatekeeper {
       }
       const now = this.store.now();
       const elapsedMin = (now - order.placedAt) / 60000;
-      const remaining = order.status === "cancelled" || order.status === "delivered" ? 0 : Math.max(0, Math.ceil(order.etaMinutes - elapsedMin));
+      const remaining = order.status === "cancelled" || order.status === "delivered" ? 0 : Math.max(0, Math.ceil(order.etaMinutes - elapsedMin * this.store.timeScale));
       const labels: Record<string, string> = {
         placed: "Order placed — waiting for the restaurant to accept",
+        accepted: "The restaurant accepted your order",
         preparing: "The restaurant is preparing your order",
         out_for_delivery: "Your order is out for delivery",
         delivered: "Delivered",
@@ -910,7 +911,7 @@ export class Gatekeeper {
         placed_at: new Date(order.placedAt).toISOString(),
         estimated_arrival: new Date(order.placedAt + order.etaMinutes * 60000).toISOString(),
         timeline: order.timeline.map((t) => ({ status: t.status, at: new Date(t.at).toISOString() })),
-        can_cancel: order.status === "placed" || order.status === "preparing",
+        can_cancel: order.status === "placed" || order.status === "accepted" || order.status === "preparing",
         confirmation_id: order.confirmationId,
       };
     });

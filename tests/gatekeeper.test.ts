@@ -180,6 +180,57 @@ test("full ordering lifecycle: add -> view -> preview -> place -> track -> cance
   assert.equal(tracked2.status, "cancelled");
 });
 
+test("order simulator drives PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED", async () => {
+  const u = "u-sim";
+  await rt.gatekeeper.addToCart({ dish_id: "D0001", quantity: 1, user_id: u });
+  const preview = (await rt.gatekeeper.previewOrder({ user_id: u })) as any;
+  const placed = (await rt.gatekeeper.placeOrder({ confirmation_id: preview.confirmation_id, user_id: u })) as any;
+  const track = async () =>
+    (await rt.gatekeeper.trackOrder({ order_id: placed.order_id, user_id: u })) as any;
+  const eta = (await track()).eta_minutes;
+  assert.ok(eta >= 5, `unexpected eta ${eta}`);
+
+  const at = async (minutes: number) => {
+    offset = Math.round(minutes * 60000);
+    return await track();
+  };
+
+  try {
+    assert.equal((await track()).status, "placed");
+    assert.equal((await track()).can_cancel, true);
+
+    const accepted = await at(Math.max(0.2, eta * 0.08) + 0.01);
+    assert.equal(accepted.status, "accepted");
+    assert.equal(accepted.can_cancel, true);
+
+    const preparing = await at(Math.max(0.75, eta * 0.25) + 0.01);
+    assert.equal(preparing.status, "preparing");
+    assert.equal(preparing.can_cancel, true);
+
+    const outForDelivery = await at(Math.max(1.5, eta * 0.6) + 0.01);
+    assert.equal(outForDelivery.status, "out_for_delivery");
+    assert.equal(outForDelivery.can_cancel, false);
+    await expectGateError(
+      rt.gatekeeper.cancelOrder({ order_id: placed.order_id, user_id: u }),
+      "CANNOT_CANCEL",
+    );
+
+    const delivered = await at(eta + 0.01);
+    assert.equal(delivered.status, "delivered");
+    assert.equal(delivered.can_cancel, false);
+    assert.equal(delivered.minutes_remaining, 0);
+    const statuses = delivered.timeline.map((t: any) => t.status);
+    assert.deepEqual(statuses, ["placed", "accepted", "preparing", "out_for_delivery", "delivered"]);
+
+    await expectGateError(
+      rt.gatekeeper.cancelOrder({ order_id: placed.order_id, user_id: u }),
+      "CANNOT_CANCEL",
+    );
+  } finally {
+    offset = 0; // restore the shared clock for other tests
+  }
+});
+
 test("place_order without / with bad confirmation id is blocked", async () => {
   const u = "u-noconf";
   await rt.gatekeeper.addToCart({ dish_id: "D0001", user_id: u });

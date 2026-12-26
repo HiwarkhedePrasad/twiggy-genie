@@ -41,6 +41,8 @@ export const config = {
   confirmationTtlMs: num("CONFIRMATION_TTL_MS", 0) > 0 ? num("CONFIRMATION_TTL_MS", 0) : num("CONFIRMATION_TTL_SECONDS", 600) * 1000,
   confirmationTtlSeconds: num("CONFIRMATION_TTL_MS", 0) > 0 ? num("CONFIRMATION_TTL_MS", 0) / 1000 : num("CONFIRMATION_TTL_SECONDS", 600),
   orderConfirmThresholdPaise: Math.round(num("ORDER_CONFIRM_THRESHOLD", 2000) * 100),
+  /** Order simulator speed-up: 6 = 6x real time (30-min ETA completes in 5 min). */
+  orderTimeScale: Math.max(0.01, num("ORDER_TIME_SCALE", 1)),
   sandboxTimeoutMs: num("SANDBOX_TIMEOUT_MS", 2000),
   travelSpeedKph: num("TRAVEL_SPEED_KPH", 24),
   openrouter: {

@@ -65,7 +65,7 @@ export interface Confirmation {
   orderId?: string;
 }
 
-export type OrderStatus = "placed" | "preparing" | "out_for_delivery" | "delivered" | "cancelled";
+export type OrderStatus = "placed" | "accepted" | "preparing" | "out_for_delivery" | "delivered" | "cancelled";
 
 export interface Order {
   id: string;
@@ -101,6 +101,8 @@ export interface StoreOptions {
   confirmationTtlMs: number;
   auditFile?: string;
   now?: () => number;
+  /** Simulator speed-up factor (1 = real time; 6 = 6x faster). */
+  timeScale?: number;
 }
 
 export class Store {
@@ -110,11 +112,13 @@ export class Store {
   readonly confirmationTtlMs: number;
   readonly auditFile?: string;
   readonly now: () => number;
+  readonly timeScale: number;
 
   constructor(opts: StoreOptions) {
     this.confirmationTtlMs = opts.confirmationTtlMs;
     this.auditFile = opts.auditFile;
     this.now = opts.now ?? (() => Date.now());
+    this.timeScale = Math.max(0.01, opts.timeScale ?? 1);
     if (this.auditFile) {
       try {
         fs.mkdirSync(path.dirname(this.auditFile), { recursive: true });
@@ -248,15 +252,20 @@ export class Store {
     return order;
   }
 
-  /** Simulated fulfilment progression based on elapsed time. */
+  /**
+   * Simulated fulfilment progression based on elapsed (scaled) time:
+   * PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED.
+   * CANCELLED is terminal and never re-derived.
+   */
   refreshOrder(order: Order): Order {
     if (order.status === "cancelled" || order.status === "delivered") return order;
-    const elapsedMin = (this.now() - order.placedAt) / 60000;
+    const elapsedMin = ((this.now() - order.placedAt) / 60000) * this.timeScale;
     const eta = Math.max(1, order.etaMinutes);
     let status: OrderStatus = "placed";
     if (elapsedMin >= eta) status = "delivered";
     else if (elapsedMin >= Math.max(1.5, eta * 0.6)) status = "out_for_delivery";
-    else if (elapsedMin >= Math.max(0.75, eta * 0.2)) status = "preparing";
+    else if (elapsedMin >= Math.max(0.75, eta * 0.25)) status = "preparing";
+    else if (elapsedMin >= Math.max(0.2, eta * 0.08)) status = "accepted";
     if (status !== order.status) {
       order.status = status;
       order.updatedAt = this.now();

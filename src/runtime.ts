@@ -12,11 +12,12 @@ export interface Runtime {
   close: () => Promise<void>;
 }
 
-export function createRuntime(opts: { audit?: boolean; ttlMs?: number; now?: () => number } = {}): Runtime {
+export function createRuntime(opts: { audit?: boolean; ttlMs?: number; now?: () => number; timeScale?: number } = {}): Runtime {
   const store = new Store({
     confirmationTtlMs: opts.ttlMs ?? config.confirmationTtlMs,
     auditFile: opts.audit === false ? undefined : path.join(config.logDir, "audit.jsonl"),
     now: opts.now,
+    timeScale: opts.timeScale ?? config.orderTimeScale,
   });
   const sandbox = new SandboxClient(catalog);
   const gatekeeper = new Gatekeeper({ store, sandbox, snapshot: catalog });
