@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "servers": {
+      "twiggy-genie": {
+        "type": "remote",
+        "url": "https://preston-black-lovely-scuba.trycloudflare.com/mcp",
+        "headers": {
+          "Authorization": "Bearer {env:TWIGGY_MCP_TOKEN}"
+        }
+      }
+    }
+  }
+}

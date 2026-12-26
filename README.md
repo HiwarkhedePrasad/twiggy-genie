@@ -111,6 +111,8 @@ For an MCP client config (HTTP transport), add the header:
 
 `diet` accepts `veg`, `jain`, `eggetarian` (stored as `egg`) or `nonveg`; `allergens` is an array of strings; `budget` is in rupees. Invalid profiles return `400`. Tokens are held in memory for this single-process server: a restart invalidates old tokens, so request a new one. With a token, direct MCP calls do not need to pass `user_id`, `diet`, `allergens` or `budget` — the server binds and enforces the profile. The same endpoint is used by the Genie CLI/eval (`agent/genie.ts` mints a token per session from its profile).
 
+**OpenCode integration:** this repo ships an [`opencode.json`](opencode.json) that registers the server as a remote MCP server with a `{env:TWIGGY_MCP_TOKEN}` bearer header (no secret in the file). To use it: mint a token, set `TWIGGY_MCP_TOKEN` in your environment, and start OpenCode in this directory — all 8 tools appear as `tools["twiggy-genie"].*`.
+
 ## Quick start
 
 Requirements: Node 22+, npm.
