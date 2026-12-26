@@ -1,10 +1,10 @@
 # Twiggy Genie — Genie Guard
 
 > **Public repository:** <https://github.com/HiwarkhedePrasad/twiggy-genie>  
-> **Live HTTPS MCP endpoint (interim tunnel from the demo machine; URL rotates if restarted):** `https://twice-appointed-fin-nav.trycloudflare.com/mcp`  
-> **Test token endpoint:** `POST https://twice-appointed-fin-nav.trycloudflare.com/api/eval/token`
+> **Live HTTPS MCP endpoint (hosted on AWS EC2, ap-south-1):** `https://preston-black-lovely-scuba.trycloudflare.com/mcp`  
+> **Test token endpoint:** `POST https://preston-black-lovely-scuba.trycloudflare.com/api/eval/token`
 >
-> Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. For a permanent deployment, see [`deploy/aws.md`](deploy/aws.md).
+> Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service on the instance behind a cloudflared tunnel (no inbound ports required); both services auto-start on reboot. If the tunnel URL ever rotates, the current one can be fetched on the instance with `twiggy-url`.
 
 A food-ordering **MCP server** (TypeScript / Node 22) fronted by a two-agent guard:
 
