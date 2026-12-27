@@ -14,8 +14,8 @@ ENV_B64="${1:-}"
 REPO="https://github.com/HiwarkhedePrasad/twiggy-genie.git"
 APP_DIR="/opt/twiggy-genie"
 
-echo "== 1. Base packages (git, curl, tar) =="
-sudo dnf install -y git curl tar >/dev/null
+echo "== 1. Base packages (git; curl/tar ship with AL2023) =="
+command -v git >/dev/null 2>&1 || sudo dnf install -y git >/dev/null
 
 echo "== 2. Node 22 (official binary) =="
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v)" != v22* ]]; then
