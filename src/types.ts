@@ -49,6 +49,7 @@ export type ReasonCode =
   | "ETA_EXCEEDED"
   | "SPICE_TOO_MILD"
   | "SPICE_TOO_HOT"
+  | "RATING_TOO_LOW"
   | "DISH_NOT_FOUND"
   | "RESTAURANT_NOT_FOUND"
   | "RESTAURANT_MISMATCH"
@@ -66,6 +67,7 @@ export const REASON_MESSAGES: Record<string, string> = {
   ETA_EXCEEDED: "Estimated delivery time exceeds the user's limit.",
   SPICE_TOO_MILD: "Dish is less spicy than requested.",
   SPICE_TOO_HOT: "Dish is spicier than requested.",
+  RATING_TOO_LOW: "Dish or restaurant rating is below the requested minimum.",
 };
 
 export interface Constraints {
@@ -78,6 +80,7 @@ export interface Constraints {
   maxTotalPaise?: number;
   minSpice?: number;
   maxSpice?: number;
+  minRating?: number;
   maxEtaMinutes?: number;
   openOnly?: boolean;
   limit?: number;

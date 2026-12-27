@@ -11,8 +11,9 @@ let offset = 0;
 const now = () => baseTime + offset;
 
 before(async () => {
-  rt = createRuntime({ audit: false, now });
-  rtShort = createRuntime({ audit: false, ttlMs: 25, now });
+  // Pin simulator speed: tests must not depend on the deployment's ORDER_TIME_SCALE.
+  rt = createRuntime({ audit: false, now, timeScale: 1 });
+  rtShort = createRuntime({ audit: false, ttlMs: 25, now, timeScale: 1 });
   assert.equal(await rt.sandbox.ping(), true);
 });
 
@@ -108,6 +109,28 @@ test("search_restaurants respects diet, allergen, budget, spice and ETA", async 
     assert.ok(r.safe_dish_count > 0);
     assert.ok(r.cheapest_dish.price <= 300);
   }
+});
+
+test("search_restaurants respects min_rating (dish and restaurant)", async () => {
+  const res = (await rt.gatekeeper.searchRestaurants({
+    user_id: "u-rating",
+    city: "Bengaluru",
+    min_rating: 4.8,
+  })) as any;
+  assert.equal(res.applied_constraints.min_rating, 4.8);
+  for (const r of res.restaurants) {
+    assert.ok(r.rating >= 4.8, `restaurant ${r.id} rating ${r.rating} < 4.8`);
+    assert.ok(r.cheapest_dish?.id, `restaurant ${r.id} has no safe dish`);
+  }
+  // get_menu filtered mode honors it too
+  const menu = (await rt.gatekeeper.getMenu({
+    user_id: "u-rating",
+    restaurant_id: "R001",
+    min_rating: 5,
+  })) as any;
+  assert.equal(menu.mode, "filtered");
+  assert.equal(menu.applied_constraints.min_rating, 5);
+  for (const d of menu.dishes) assert.ok(d.rating >= 5);
 });
 
 test("diet and allergen violations are DENIED at add_to_cart", async () => {

@@ -268,6 +268,12 @@ export function filterDishes(
     }
     if (constraints.minSpice !== undefined && dish.spice_level < constraints.minSpice) reasons.push("SPICE_TOO_MILD");
     if (constraints.maxSpice !== undefined && dish.spice_level > constraints.maxSpice) reasons.push("SPICE_TOO_HOT");
+    if (
+      constraints.minRating !== undefined &&
+      (dish.rating < constraints.minRating || restaurant.rating < constraints.minRating)
+    ) {
+      reasons.push("RATING_TOO_LOW");
+    }
 
     const dest = destCache.get(restaurant.city) ?? { lat: 0, lng: 0 };
     const eta = computeEta(dish, restaurant, dest, speedKph);

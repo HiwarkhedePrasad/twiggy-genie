@@ -59,6 +59,7 @@ export function registerTools(server: McpServer, gatekeeper: Gatekeeper, auth?: 
         budget: z.number().optional().describe("Alias for max_total in rupees."),
         max_eta: z.number().optional().describe("Maximum delivery ETA in minutes."),
         min_spice: z.number().optional().describe("Minimum spice level 1-5."),
+        min_rating: z.number().optional().describe("Minimum rating 0-5; both the dish and its restaurant must meet it."),
         max_spice: z.number().optional().describe("Maximum spice level 1-5."),
         open_only: z.boolean().optional().describe("Default true: only currently open restaurants."),
         limit: z.number().optional().describe("Max restaurants to return (default 10)."),
@@ -73,7 +74,7 @@ export function registerTools(server: McpServer, gatekeeper: Gatekeeper, auth?: 
     {
       title: "Get restaurant menu",
       description:
-        "GREEN (read-only). Returns the menu for a restaurant id (e.g. R001). Without filter arguments it returns the full menu. When any of diet, allergens, max_total, max_eta, min_spice, max_spice, query or cuisine is supplied, it returns ONLY dishes that pass the deterministic policy filter (plus rejection counts). Restaurant descriptions are sanitized by the input firewall. Closed restaurants are flagged and must not receive orders.",
+        "GREEN (read-only). Returns the menu for a restaurant id (e.g. R001). Without filter arguments it returns the full menu. When any of diet, allergens, max_total, max_eta, min_spice, max_spice, min_rating, query or cuisine is supplied, it returns ONLY dishes that pass the deterministic policy filter (plus rejection counts). Restaurant descriptions are sanitized by the input firewall. Closed restaurants are flagged and must not receive orders.",
       inputSchema: {
         user_id: userId,
         restaurant_id: z.string().describe("Restaurant id, e.g. R001."),
@@ -83,6 +84,7 @@ export function registerTools(server: McpServer, gatekeeper: Gatekeeper, auth?: 
         budget: z.number().optional().describe("Alias for max_total in rupees."),
         max_eta: z.number().optional().describe("Maximum ETA in minutes."),
         min_spice: z.number().optional().describe("Minimum spice level 1-5."),
+        min_rating: z.number().optional().describe("Minimum rating 0-5; both the dish and its restaurant must meet it."),
         max_spice: z.number().optional().describe("Maximum spice level 1-5."),
         query: z.string().optional().describe("Dish keywords, e.g. 'biryani', 'dessert'."),
         cuisine: z.string().optional().describe("Cuisine filter."),

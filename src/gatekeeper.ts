@@ -70,6 +70,7 @@ interface ResolvedConstraints {
   maxTotalPaise?: number;
   minSpice?: number;
   maxSpice?: number;
+  minRating?: number;
   maxEtaMinutes?: number;
   openOnly?: boolean;
   limit?: number;
@@ -159,6 +160,8 @@ export class Gatekeeper {
     if (budget !== undefined && out.maxTotalPaise === undefined) out.maxTotalPaise = budget;
     if (args.min_spice !== undefined) out.minSpice = num(args.min_spice);
     if (args.max_spice !== undefined) out.maxSpice = num(args.max_spice);
+    if (args.min_rating !== undefined) out.minRating = num(args.min_rating);
+    else if (args.minRating !== undefined) out.minRating = num(args.minRating);
     if (args.max_eta !== undefined) out.maxEtaMinutes = num(args.max_eta);
     if (args.open_only !== undefined) out.openOnly = bool(args.open_only);
     if (args.limit !== undefined) out.limit = num(args.limit);
@@ -176,6 +179,7 @@ export class Gatekeeper {
       maxTotalPaise: c.maxTotalPaise,
       minSpice: c.minSpice,
       maxSpice: c.maxSpice,
+      minRating: c.minRating,
       maxEtaMinutes: c.maxEtaMinutes,
       openOnly: c.openOnly,
       limit: c.limit,
@@ -328,6 +332,7 @@ export class Gatekeeper {
           maxEtaMinutes: undefined,
           minSpice: undefined,
           maxSpice: undefined,
+          minRating: undefined,
           openOnly: true,
           limit: 1,
         };
@@ -367,6 +372,7 @@ export class Gatekeeper {
           max_total: c.maxTotalPaise !== undefined ? paiseToRupees(c.maxTotalPaise) : null,
           max_eta_minutes: c.maxEtaMinutes ?? null,
           min_spice: c.minSpice ?? null,
+          min_rating: c.minRating ?? null,
         },
         policy_summary: { evaluated: result.evaluated, safe_candidates: result.safe_count, rejected: result.rejected },
         ...(diagnostics ? { diagnostics } : {}),
@@ -389,7 +395,7 @@ export class Gatekeeper {
       const r = this.snapshot.restaurantById[rid];
       if (!r) throw new GateError("NOT_FOUND", `Restaurant '${rid}' was not found.`);
 
-      const constraintKeys = ["diet", "allergens", "max_total", "budget", "max_eta", "min_spice", "max_spice", "query", "cuisine", "safe_only"];
+      const constraintKeys = ["diet", "allergens", "max_total", "budget", "max_eta", "min_spice", "max_spice", "min_rating", "query", "cuisine", "safe_only"];
       const explicitConstraints = constraintKeys.some((k) => args[k] !== undefined) || bool(args.safe_only) === true;
       const c = this.constraintInputs(args, { restaurantId: rid, openOnly: true } as Partial<ResolvedConstraints> & { restaurantId?: string });
 
@@ -416,6 +422,7 @@ export class Gatekeeper {
             max_eta_minutes: c.maxEtaMinutes ?? null,
             min_spice: c.minSpice ?? null,
             max_spice: c.maxSpice ?? null,
+            min_rating: c.minRating ?? null,
             query: c.query ?? null,
           },
           policy_summary: {
