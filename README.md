@@ -1,9 +1,9 @@
 # Twiggy Genie — Genie Guard
 
-> **Live web app (Genie chat + cart panel):** <https://preston-black-lovely-scuba.trycloudflare.com/>  
+> **Live web app (Genie chat + cart panel):** <https://unfortunately-lounge-operating-hall.trycloudflare.com/>  
 > **Public repository:** <https://github.com/HiwarkhedePrasad/twiggy-genie>  
-> **Live HTTPS MCP endpoint (hosted on AWS EC2, ap-south-1):** `https://preston-black-lovely-scuba.trycloudflare.com/mcp`  
-> **Test token endpoint:** `POST https://preston-black-lovely-scuba.trycloudflare.com/api/eval/token`
+> **Live HTTPS MCP endpoint (hosted on AWS EC2, us-east-1):** `https://unfortunately-lounge-operating-hall.trycloudflare.com/mcp`  
+> **Test token endpoint:** `POST https://unfortunately-lounge-operating-hall.trycloudflare.com/api/eval/token`
 >
 > Two ways to use the web app: **Guest demo** (one click — mints a fresh user via the organizer token endpoint) or **sign up / log in** with email + password (Supabase). Test account: `demo@twiggy.dev` / `twiggy12345` (veg, peanut allergy, Bengaluru, ₹400). Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service behind a cloudflared tunnel (no inbound ports); both services auto-start on reboot, and the current tunnel URL can be fetched on the instance with `twiggy-url`.
 
@@ -121,14 +121,14 @@ For an MCP client config (HTTP transport), add the header:
 
 ## Genie web app
 
-The live web app is served by the same Express server (plain HTML/CSS/JS, no build step — `web/`):
+The live web app is served by the same Express server (plain HTML/CSS/JS, no build step — `web/`). The interface uses a soft warm-minimalist design (bone canvas, white surfaces, 1px borders, serif headings, pastel status tags) instead of the previous dark demo theme:
 
-- **Streaming chat** — `POST /api/chat` streams the Genie turn over SSE: tool calls (`[GREEN] search_restaurants ✓`), sentinel reviews, blocks, preview cards and the final reply appear live.
-- **Visible tool-call trace** — every tool invocation with its tier, arguments and result streams into the chat log.
+- **Streaming chat** — `POST /api/chat` streams the Genie turn over SSE: tool calls (`[GREEN] search_restaurants ✓`), sentinel reviews, blocks, preview cards and the final reply appear live, with suggested requests above the composer.
+- **Visible tool-call trace** — every tool invocation with its tier, arguments and result streams into the chat log as a quiet activity line.
 - **Live cart panel** — `GET /api/cart` shows the token user's cart: items, sandbox-computed totals, ETA, budget flags, ₹2,000 extra-confirmation flag and the active guard.
 - **Live order panel** — `GET /api/orders` polls the order-status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, 6× time on the demo server) with a step timeline and cancellability.
 - **Multi-turn safety** — Genie asks, previews, and waits; "yes" (recorded by the orchestrator, not the LLM) triggers `place_order`. "make it two", "swap the paneer for something less spicy", "track my order" all work across turns.
-- **Account mode** — Supabase sign up / log in; JWT doubles as the MCP bearer token; profile from Postgres.
+- **Account mode** — Supabase sign up / log in; JWT doubles as the MCP bearer token; profile from Postgres. Guest access sets diet/city/allergens/budget without an email address.
 
 ## Feature status
 

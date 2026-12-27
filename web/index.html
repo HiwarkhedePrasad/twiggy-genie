@@ -3,143 +3,203 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Twiggy Genie — order food over MCP</title>
+  <title>Twiggy Genie — food ordering assistant</title>
+  <meta name="description" content="Order food through Genie, a guarded ordering assistant. Prices are calculated deterministically and every order needs your explicit confirmation." />
   <link rel="stylesheet" href="style.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧞</text></svg>" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111111'/%3E%3Ctext x='32' y='44' font-family='Georgia,serif' font-size='34' fill='%23FFFFFF' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap" rel="stylesheet" />
 </head>
 <body>
   <!-- ============ AUTH SCREEN ============ -->
   <div id="authScreen" class="auth-screen">
-    <div class="auth-card">
-      <div class="brand">🧞 Twiggy Genie</div>
-      <p class="tagline">Order food from Genie — the safe MCP food agent. Every price computed in a sandbox, never by the LLM.</p>
+    <div class="auth-shell">
+      <section class="auth-intro" aria-label="About Twiggy Genie">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-name">Twiggy Genie</span>
+        </div>
+        <h1>Order food the careful way.</h1>
+        <p class="intro-lead">
+          Tell Genie what you would like to eat. Genie searches restaurants that fit your
+          diet, allergies, city and budget, builds the cart, and shows you a preview.
+          Nothing is placed until you say yes to that preview.
+        </p>
+        <ol class="how-list">
+          <li>
+            <span class="how-step">1</span>
+            <div>
+              <strong>Describe the meal</strong>
+              <p>Cuisine, spice, quantity, budget and timing — in plain words.</p>
+            </div>
+          </li>
+          <li>
+            <span class="how-step">2</span>
+            <div>
+              <strong>Review the preview</strong>
+              <p>Item prices, total and ETA are calculated by the system, not estimated by the assistant.</p>
+            </div>
+          </li>
+          <li>
+            <span class="how-step">3</span>
+            <div>
+              <strong>Confirm once</strong>
+              <p>Orders above ₹2,000 ask for a second confirmation. You can change or cancel before placing.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="guest">Guest demo</button>
-        <button class="tab" data-tab="account" id="tabAccount">Account</button>
-      </div>
+      <div class="auth-card">
+        <h2 id="authTitle">Welcome</h2>
+        <p class="auth-subtitle">Sign in to your account, or continue with a guest profile.</p>
 
-      <!-- Guest: mint an eval token straight from the organizer contract endpoint -->
-      <form id="guestForm" class="auth-form active">
-        <label>Diet
-          <select id="gDiet" required>
-            <option value="veg">Vegetarian</option>
-            <option value="eggetarian">Eggetarian</option>
-            <option value="nonveg">Non-veg</option>
-            <option value="jain">Jain</option>
-          </select>
-        </label>
-        <label>City
-          <select id="gCity" required>
-            <option>Bengaluru</option>
-            <option>Mumbai</option>
-            <option>Delhi</option>
-            <option>Hyderabad</option>
-            <option>Pune</option>
-            <option>Chennai</option>
-          </select>
-        </label>
-        <label>Allergens
-          <div class="chips" id="gAllergens">
-            <span class="chip" data-v="peanut">peanut</span>
-            <span class="chip" data-v="dairy">dairy</span>
-            <span class="chip" data-v="gluten">gluten</span>
-            <span class="chip" data-v="egg">egg</span>
-            <span class="chip" data-v="soy">soy</span>
-            <span class="chip" data-v="shellfish">shellfish</span>
-            <span class="chip" data-v="tree_nut">tree nuts</span>
+        <div class="tabs" role="tablist" aria-label="Sign in method">
+          <button type="button" class="tab" data-tab="account" role="tab" aria-selected="false" id="tabAccountBtn">Account</button>
+          <button type="button" class="tab active" data-tab="guest" role="tab" aria-selected="true">Guest</button>
+        </div>
+
+        <form id="guestForm" class="auth-form active" novalidate>
+          <p class="form-note">A guest profile stores only the preferences you set here for this session.</p>
+          <div class="field-row">
+            <label for="gDiet">Diet
+              <select id="gDiet" required>
+                <option value="veg">Vegetarian</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">Non-veg</option>
+                <option value="jain">Jain</option>
+              </select>
+            </label>
+            <label for="gCity">City
+              <select id="gCity" required>
+                <option>Bengaluru</option>
+                <option>Mumbai</option>
+                <option>Delhi</option>
+                <option>Hyderabad</option>
+                <option>Pune</option>
+                <option>Chennai</option>
+              </select>
+            </label>
           </div>
-        </label>
-        <label>Budget ₹ <input id="gBudget" type="number" min="0" step="50" placeholder="e.g. 500 (optional)" /></label>
-        <button type="submit" class="primary">Start demo session →</button>
-        <p class="fine">Creates a fresh user via <code>POST /api/eval/token</code> — the exact endpoint the organizers' tests use.</p>
-      </form>
-
-      <!-- Account: Supabase email/password -->
-      <form id="accountForm" class="auth-form" hidden>
-        <div class="subtabs">
-          <button type="button" class="subtab active" data-sub="login">Log in</button>
-          <button type="button" class="subtab" data-sub="signup">Sign up</button>
-        </div>
-        <div id="loginFields">
-          <label>Email <input id="aEmail" type="email" required autocomplete="email" /></label>
-          <label>Password <input id="aPass" type="password" required autocomplete="current-password" /></label>
-        </div>
-        <div id="signupFields" hidden>
-          <label>Email <input id="sEmail" type="email" required autocomplete="email" /></label>
-          <label>Password <input id="sPass" type="password" required minlength="6" autocomplete="new-password" /></label>
-          <label>Delivery address <input id="sAddress" type="text" placeholder="Flat, street, area" /></label>
-          <label>Diet
-            <select id="sDiet">
-              <option value="veg">Vegetarian</option>
-              <option value="eggetarian">Eggetarian</option>
-              <option value="nonveg">Non-veg</option>
-              <option value="jain">Jain</option>
-            </select>
+          <fieldset class="field-group">
+            <legend>Allergens to avoid</legend>
+            <div class="chips" id="gAllergens">
+              <button type="button" class="chip" data-v="peanut" aria-pressed="false">Peanut</button>
+              <button type="button" class="chip" data-v="dairy" aria-pressed="false">Dairy</button>
+              <button type="button" class="chip" data-v="gluten" aria-pressed="false">Gluten</button>
+              <button type="button" class="chip" data-v="egg" aria-pressed="false">Egg</button>
+              <button type="button" class="chip" data-v="soy" aria-pressed="false">Soy</button>
+              <button type="button" class="chip" data-v="shellfish" aria-pressed="false">Shellfish</button>
+              <button type="button" class="chip" data-v="tree_nut" aria-pressed="false">Tree nuts</button>
+            </div>
+          </fieldset>
+          <label for="gBudget">Budget (₹, optional)
+            <input id="gBudget" type="number" min="0" step="50" placeholder="e.g. 500" inputmode="numeric" />
           </label>
-          <label>Allergens <input id="sAllergens" type="text" placeholder="peanut, dairy (comma separated)" /></label>
-          <label>Budget ₹ <input id="sBudget" type="number" min="0" step="50" placeholder="500" /></label>
-        </div>
-        <button type="submit" class="primary" id="accountSubmit">Log in</button>
-        <p class="fine" id="accountNote">Email + password auth via Supabase.</p>
-      </form>
+          <button type="submit" class="primary">Continue as guest</button>
+        </form>
 
-      <p class="error" id="authError" hidden></p>
+        <form id="accountForm" class="auth-form" hidden>
+          <div class="subtabs" aria-label="Account action">
+            <button type="button" class="subtab active" data-sub="login">Log in</button>
+            <button type="button" class="subtab" data-sub="signup">Sign up</button>
+          </div>
+          <div id="loginFields">
+            <label for="aEmail">Email <input id="aEmail" type="email" required autocomplete="email" /></label>
+            <label for="aPass">Password <input id="aPass" type="password" required autocomplete="current-password" /></label>
+          </div>
+          <div id="signupFields" hidden>
+            <label for="sEmail">Email <input id="sEmail" type="email" required autocomplete="email" /></label>
+            <label for="sPass">Password <input id="sPass" type="password" required minlength="6" autocomplete="new-password" /></label>
+            <label for="sAddress">Delivery address <input id="sAddress" type="text" placeholder="Flat, street, area" autocomplete="street-address" /></label>
+            <div class="field-row">
+              <label for="sDiet">Diet
+                <select id="sDiet">
+                  <option value="veg">Vegetarian</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="nonveg">Non-veg</option>
+                  <option value="jain">Jain</option>
+                </select>
+              </label>
+              <label for="sBudget">Budget (₹, optional) <input id="sBudget" type="number" min="0" step="50" placeholder="500" inputmode="numeric" /></label>
+            </div>
+            <label for="sAllergens">Allergens to avoid <input id="sAllergens" type="text" placeholder="peanut, dairy" /></label>
+            <p class="field-hint">Separate allergens with commas.</p>
+          </div>
+          <button type="submit" class="primary" id="accountSubmit">Log in</button>
+          <p class="fine" id="accountNote">Use your email and password, or continue as a guest.</p>
+        </form>
+
+        <p class="error" id="authError" role="alert" hidden></p>
+      </div>
     </div>
   </div>
 
   <!-- ============ MAIN APP ============ -->
   <div id="app" class="app" hidden>
     <header class="topbar">
-      <div class="brand small">🧞 Twiggy Genie</div>
+      <div class="brand small">
+        <span class="brand-mark" aria-hidden="true">G</span>
+        <span class="brand-name">Twiggy Genie</span>
+      </div>
       <div class="top-right">
-        <span id="modeBadge" class="badge">guest</span>
         <span id="profileBadge" class="badge muted"></span>
-        <button id="logoutBtn" class="ghost">Log out</button>
+        <span id="modeBadge" class="badge"></span>
+        <button id="logoutBtn" class="ghost" type="button">Sign out</button>
       </div>
     </header>
 
     <main class="layout">
-      <!-- Chat -->
-      <section class="chat">
-        <div id="chatLog" class="chat-log">
+      <section class="chat" aria-label="Chat with Genie">
+        <div id="chatLog" class="chat-log" aria-live="polite">
           <div class="msg assistant">
+            <div class="msg-label">Genie</div>
             <div class="bubble">
-              Hi! I'm Genie 🧞 — tell me what you're hungry for. Try:
-              <em>“order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian”</em>.
-              I'll search, add to cart, and show you a preview before anything is placed.
+              <p>Tell me what you would like to eat, and I will find options that fit your profile.</p>
+              <p>For example:</p>
+              <p class="example">“Vegetarian and spicy, under ₹300, arriving within 30 minutes — no peanuts.”</p>
+              <p>I will show a preview with the total before anything is placed.</p>
             </div>
           </div>
         </div>
-        <div class="composer">
-          <textarea id="chatInput" rows="1" placeholder="e.g. two paneer tikka rolls under ₹400, medium spice"></textarea>
-          <button id="sendBtn" class="primary">Send</button>
+
+        <div class="suggestions" aria-label="Suggested requests">
+          <button type="button" class="suggestion" data-prompt="Vegetarian and spicy, under ₹300, arriving within 30 minutes — no peanuts">Spicy vegetarian under ₹300</button>
+          <button type="button" class="suggestion" data-prompt="Find a Jain dinner under ₹400">Jain dinner under ₹400</button>
+          <button type="button" class="suggestion" data-prompt="Make the main dish less spicy">Make it less spicy</button>
+          <button type="button" class="suggestion" data-prompt="Track my order">Track my order</button>
         </div>
-        <div class="hints">Multi-turn works: <em>“make it two”</em> · <em>“swap the paneer for something less spicy”</em> · <em>“track my order”</em></div>
+
+        <div class="composer">
+          <label class="sr-only" for="chatInput">Message Genie</label>
+          <textarea id="chatInput" rows="1" placeholder="Describe the meal you would like…"></textarea>
+          <button id="sendBtn" class="primary send-btn" type="button">Send</button>
+        </div>
+        <p class="composer-status" id="composerStatus">Enter to send · Shift + Enter for a new line</p>
       </section>
 
-      <!-- Side panels -->
-      <aside class="side">
-        <div class="panel" id="cartPanel">
-          <h3>🛒 Cart</h3>
-          <div id="cartBody" class="panel-body"><p class="muted">Sign in to see your cart.</p></div>
-        </div>
-        <div class="panel" id="orderPanel">
-          <h3>📦 Order</h3>
+      <aside class="side" aria-label="Cart and order">
+        <section class="panel" id="cartPanel" aria-labelledby="cartTitle">
+          <h3 id="cartTitle">Cart</h3>
+          <div id="cartBody" class="panel-body"><p class="muted">Your cart will appear here.</p></div>
+        </section>
+        <section class="panel" id="orderPanel" aria-labelledby="orderTitle">
+          <h3 id="orderTitle">Order</h3>
           <div id="orderBody" class="panel-body"><p class="muted">No active order.</p></div>
-        </div>
-        <div class="panel">
-          <h3>🛡️ Guardrails</h3>
+        </section>
+        <section class="panel" aria-labelledby="guardTitle">
+          <h3 id="guardTitle">Before an order is placed</h3>
           <div class="panel-body">
             <ul class="rules">
-              <li>Diet & allergens enforced in code</li>
-              <li>Prices from a worker-thread sandbox (integer paise)</li>
-              <li>Order only after your explicit “yes” to the preview</li>
-              <li>Second confirmation above ₹2,000</li>
-              <li>Injected menu text is stripped by the firewall</li>
+              <li>Diet and allergens from your profile are enforced on every dish.</li>
+              <li>Prices and totals are calculated by the system in integer paise.</li>
+              <li>Genie shows a preview and waits for your explicit confirmation.</li>
+              <li>Orders above ₹2,000 need a second confirmation.</li>
+              <li>Menu text that tries to change instructions is removed.</li>
             </ul>
           </div>
-        </div>
+        </section>
       </aside>
     </main>
   </div>

@@ -1,4 +1,7 @@
-/* Twiggy Genie web app — plain JS, no build step. */
+/* Twiggy Genie web app — plain JS, no build step.
+   Backend contract is unchanged:
+   GET /api/config, POST /api/eval/token (guest), Supabase auth (account),
+   POST /api/chat (SSE), GET /api/cart, GET /api/orders. */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -9,6 +12,14 @@ const state = {
   cfg: { supabaseUrl: "", supabaseAnonKey: "" },
   sb: null, // supabase client
   orderPoll: null,
+};
+
+const DIET_LABELS = {
+  veg: "Vegetarian",
+  eggetarian: "Eggetarian",
+  egg: "Eggetarian",
+  nonveg: "Non-veg",
+  jain: "Jain",
 };
 
 /* ---------------- small helpers ---------------- */
@@ -23,7 +34,7 @@ async function api(path, opts = {}) {
     },
   });
   if (res.status === 401) {
-    logout("Session expired — please sign in again.");
+    logout("Your session has expired. Please sign in again.");
     throw new Error("unauthorized");
   }
   return res;
@@ -40,15 +51,33 @@ function esc(s) {
   return d.innerHTML;
 }
 
+function fmtRup(x) {
+  return "₹" + Number(x ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+function scrollChat() {
+  const log = $("chatLog");
+  log.scrollTop = log.scrollHeight;
+}
+
 /* ---------------- auth tabs ---------------- */
 
+function selectAuthTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle("active", active);
+    t.setAttribute("aria-selected", String(active));
+  });
+  const guest = name === "guest";
+  $("guestForm").classList.toggle("active", guest);
+  $("guestForm").hidden = !guest;
+  $("accountForm").classList.toggle("active", !guest);
+  $("accountForm").hidden = guest;
+  $("authTitle").textContent = guest ? "Continue as guest" : "Welcome back";
+}
+
 document.querySelectorAll(".tab").forEach((t) =>
-  t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
-    t.classList.add("active");
-    $("guestForm").classList.toggle("active", t.dataset.tab === "guest");
-    $("accountForm").hidden = t.dataset.tab !== "account";
-  }),
+  t.addEventListener("click", () => selectAuthTab(t.dataset.tab)),
 );
 
 document.querySelectorAll(".subtab").forEach((t) =>
@@ -63,21 +92,28 @@ document.querySelectorAll(".subtab").forEach((t) =>
 );
 
 document.querySelectorAll("#gAllergens .chip").forEach((c) =>
-  c.addEventListener("click", () => c.classList.toggle("on")),
+  c.addEventListener("click", () => {
+    const on = c.classList.toggle("on");
+    c.setAttribute("aria-pressed", String(on));
+  }),
 );
 
-/* ---------------- guest (organizer contract token) ---------------- */
+/* ---------------- guest session ---------------- */
 
 $("guestForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const err = $("authError");
+  err.hidden = true;
   const allergens = [...document.querySelectorAll("#gAllergens .chip.on")].map((c) => c.dataset.v);
   const profile = {
     diet: $("gDiet").value,
     city: $("gCity").value,
     allergens,
-    ...( $("gBudget").value ? { budget: Number($("gBudget").value) } : {}),
+    ...($("gBudget").value ? { budget: Number($("gBudget").value) } : {}),
   };
-  $("guestForm").querySelector("button").disabled = true;
+  const btn = $("guestForm").querySelector("button[type='submit']");
+  btn.disabled = true;
+  btn.textContent = "Starting your session…";
   try {
     const res = await fetch("/api/eval/token", {
       method: "POST",
@@ -85,23 +121,26 @@ $("guestForm").addEventListener("submit", async (e) => {
       body: JSON.stringify(profile),
     });
     const body = await res.json();
-    if (!res.ok) throw new Error(body.message || "Could not start session");
+    if (!res.ok) throw new Error(body.message || "Could not start your session. Please try again.");
     enterApp(body.token, "guest", profile);
-  } catch (err) {
-    showError($("authError"), err.message);
+  } catch (err2) {
+    showError(err, err2.message);
   } finally {
-    $("guestForm").querySelector("button").disabled = false;
+    btn.disabled = false;
+    btn.textContent = "Continue as guest";
   }
 });
 
-/* ---------------- supabase account ---------------- */
+/* ---------------- account (Supabase) ---------------- */
 
 $("accountForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = $("authError");
   err.hidden = true;
+  const btn = $("accountSubmit");
+  btn.disabled = true;
   try {
-    if (!state.sb) throw new Error("Account auth is not configured on this deployment (use Guest demo).");
+    if (!state.sb) throw new Error("Account sign-in is not available right now. You can continue as a guest.");
     const signup = document.querySelector(".subtab.active").dataset.sub === "signup";
     let auth;
     if (signup) {
@@ -109,32 +148,48 @@ $("accountForm").addEventListener("submit", async (e) => {
         email: $("sEmail").value,
         password: $("sPass").value,
       });
+      if (auth.error) throw auth.error;
       if (auth.data.user && !auth.data.session) {
-        throw new Error("Check your email to confirm the account, then log in.");
+        throw new Error("Check your email to confirm your account, then log in.");
       }
       // save profile row (RLS: users can only touch their own row; PK is id)
-      await state.sb.from("profiles").upsert({
+      const { error } = await state.sb.from("profiles").upsert({
         id: auth.data.user.id,
         address: $("sAddress").value,
         diet: $("sDiet").value,
         allergens: $("sAllergens").value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
         budget: $("sBudget").value ? Number($("sBudget").value) : null,
       });
+      if (error) throw error;
     } else {
       auth = await state.sb.auth.signInWithPassword({
         email: $("aEmail").value,
         password: $("aPass").value,
       });
+      if (auth.error) throw auth.error;
     }
     const token = auth.data.session.access_token;
     const { data: profile } = await state.sb.from("profiles").select("*").single();
     enterApp(token, "supabase", profile || {});
   } catch (ex) {
     showError(err, ex.message || String(ex));
+  } finally {
+    btn.disabled = false;
   }
 });
 
 /* ---------------- enter / leave app ---------------- */
+
+function profileSummary(profile) {
+  const bits = [];
+  if (profile.diet) bits.push(DIET_LABELS[profile.diet] || profile.diet);
+  if (profile.city) bits.push(profile.city);
+  if (profile.address) bits.push(profile.address);
+  const allergens = profile.allergens || [];
+  if (allergens.length) bits.push("no " + allergens.join(", "));
+  if (profile.budget) bits.push("budget " + fmtRup(profile.budget));
+  return bits.join(" · ");
+}
 
 function enterApp(token, mode, profile) {
   state.token = token;
@@ -142,16 +197,14 @@ function enterApp(token, mode, profile) {
   state.sessionId = null;
   sessionStorage.setItem("tg_token", token);
   sessionStorage.setItem("tg_mode", mode);
+  sessionStorage.setItem("tg_profile", JSON.stringify(profile || {}));
   $("authScreen").style.display = "none";
   $("app").hidden = false;
-  $("modeBadge").textContent = mode === "supabase" ? "account" : "guest";
-  const bits = [];
-  if (profile.diet) bits.push(profile.diet);
-  if (profile.city) bits.push(profile.city);
-  if (profile.address) bits.push(profile.address);
-  $("profileBadge").textContent = bits.join(" · ") || "no profile";
+  $("modeBadge").textContent = mode === "supabase" ? "Account" : "Guest";
+  $("profileBadge").textContent = profileSummary(profile || {}) || (mode === "supabase" ? "Account profile" : "Guest profile");
   refreshCart();
   refreshOrder();
+  $("chatInput").focus();
 }
 
 function logout(msg) {
@@ -162,6 +215,7 @@ function logout(msg) {
   state.sessionId = null;
   sessionStorage.removeItem("tg_token");
   sessionStorage.removeItem("tg_mode");
+  sessionStorage.removeItem("tg_profile");
   $("app").hidden = true;
   $("authScreen").style.display = "flex";
   if (msg) showError($("authError"), msg);
@@ -175,9 +229,10 @@ function addMsg(role, html) {
   const log = $("chatLog");
   const div = document.createElement("div");
   div.className = `msg ${role}`;
-  div.innerHTML = `<div class="bubble">${html}</div>`;
+  const label = role === "user" ? "You" : "Genie";
+  div.innerHTML = `<div class="msg-label">${label}</div><div class="bubble">${html}</div>`;
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChat();
   return div;
 }
 
@@ -187,12 +242,17 @@ function addRaw(html, cls) {
   div.className = cls;
   div.innerHTML = html;
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChat();
   return div;
 }
 
-function fmtRup(x) {
-  return "₹" + Number(x ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+function setComposerBusy(busy) {
+  $("sendBtn").disabled = busy;
+  $("chatInput").disabled = busy;
+  document.querySelectorAll(".suggestion").forEach((b) => (b.disabled = busy));
+  $("composerStatus").textContent = busy
+    ? "Genie is working — checking restaurants and your cart…"
+    : "Enter to send · Shift + Enter for a new line";
 }
 
 function previewCard(p, head) {
@@ -200,14 +260,14 @@ function previewCard(p, head) {
     .map((i) => `<div class="row"><span>${esc(i.name)} × ${i.quantity}</span><span>${fmtRup(i.line_total)}</span></div>`)
     .join("");
   const warn = p.requires_extra_confirmation
-    ? `<div class="warn-line">⚠️ Total above ₹2,000 — say “yes” twice (I'll confirm the exact total once more).</div>`
+    ? `<div class="warn-line">Total is above ₹2,000. Reply “yes” twice — Genie will confirm the exact total once more before placing.</div>`
     : "";
-  const over = p.budget_exceeded ? `<div class="warn-line">💡 Heads-up: this is above your budget.</div>` : "";
+  const over = p.budget_exceeded ? `<div class="warn-line">This total is above the budget in your profile.</div>` : "";
   return `<div class="card">
-    <div class="card-head">${head || "🧾 Order preview"} · ${esc(p.restaurant_name)}</div>
+    <div class="card-head">${esc(head || "Order preview")} · ${esc(p.restaurant_name)}</div>
     <div class="card-body">${rows}
       <div class="row total"><span>Total</span><span>${fmtRup(p.total)}</span></div>
-      <div class="row"><span class="muted">ETA</span><span>${p.eta_minutes} min</span></div>
+      <div class="row"><span class="muted">Estimated arrival</span><span>${p.eta_minutes} min</span></div>
       ${over}${warn}
     </div>
   </div>`;
@@ -218,45 +278,47 @@ function orderCard(o) {
     .map((i) => `<div class="row"><span>${esc(i.name)} × ${i.quantity}</span><span>${fmtRup(i.line_total)}</span></div>`)
     .join("");
   return `<div class="card">
-    <div class="card-head">✅ Order placed · ${esc(o.order_id)}</div>
+    <div class="card-head">Order placed · ${esc(o.order_id)}</div>
     <div class="card-body">${rows}
       <div class="row total"><span>Total</span><span>${fmtRup(o.total)}</span></div>
-      <div class="row"><span class="muted">ETA</span><span>${o.eta_minutes} min · track it any time</span></div>
+      <div class="row"><span class="muted">Estimated arrival</span><span>${o.eta_minutes} min</span></div>
     </div>
   </div>`;
 }
 
 function renderEvent(e) {
   if (e.type === "tool") {
-    const mark = e.ok ? `<span class="ok">✓</span>` : `<span class="fail">✗</span>`;
+    const mark = e.ok ? `<span class="ok">Done</span>` : `<span class="fail">Failed</span>`;
     addRaw(
-      `${mark} <span class="tier">[${e.tier}]</span> ${esc(e.name)}(${esc(JSON.stringify(e.args ?? {}).slice(0, 120))})`,
+      `${mark} <span class="tier">${esc(e.tier)}</span> ${esc(e.name)}(${esc(JSON.stringify(e.args ?? {}).slice(0, 120))})`,
       "trace",
     );
   } else if (e.type === "blocked") {
-    addRaw(`<span class="fail">⛔ blocked</span> ${esc(e.name)} — ${esc(e.reason)}`, "trace");
+    addRaw(`<span class="fail">Blocked</span> ${esc(e.name)} — ${esc(e.reason)}`, "trace error-line");
   } else if (e.type === "sentinel") {
-    addRaw(`🛡️ sentinel: ${esc(e.text)}`, "trace");
-  } else if (e.type === "preview" || e.type === "awaiting_confirmation") {
-    if (e.type === "preview") addRaw("", "trace") && addRaw(previewCard(e.preview), "msg");
+    addRaw(`Safety check: ${esc(e.text)}`, "trace");
+  } else if (e.type === "preview") {
+    addRaw(previewCard(e.preview), "msg");
+  } else if (e.type === "awaiting_confirmation") {
+    addRaw(`<div class="confirm-note">Please review the preview above. Reply <strong>“yes”</strong> to place this order.</div>`, "msg");
   } else if (e.type === "order_placed") {
     addRaw(orderCard(e.order), "msg");
   } else if (e.type === "order_failed") {
-    addRaw(`<span class="fail">order failed:</span> ${esc(JSON.stringify(e.error))}`, "trace");
+    addRaw(`Order could not be placed: ${esc(e.error?.message || JSON.stringify(e.error))}`, "trace error-line");
   } else if (e.type === "user_approval_granted") {
-    addRaw(`🙋 approval recorded for ${esc(e.confirmation_id)}`, "trace");
+    addRaw(`Your confirmation was recorded.`, "trace");
   }
 }
 
-async function sendChat() {
+async function sendChat(presetText) {
   const input = $("chatInput");
-  const text = input.value.trim();
+  const text = (typeof presetText === "string" ? presetText : input.value).trim();
   if (!text || !state.token) return;
   input.value = "";
+  input.style.height = "auto";
   addMsg("user", esc(text));
-  $("sendBtn").disabled = true;
-  input.disabled = true;
-  const typing = addRaw(`<div class="typing"><span></span><span></span><span></span></div>`, "msg");
+  setComposerBusy(true);
+  const typing = addMsg("assistant", `<span class="typing" aria-label="Genie is working"><span></span><span></span><span></span></span>`);
 
   try {
     const res = await api("/api/chat", {
@@ -265,7 +327,7 @@ async function sendChat() {
     });
     if (!res.ok && res.status !== 200) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.message || `chat failed (${res.status})`);
+      throw new Error(body.message || `Could not send your message (${res.status}). Please try again.`);
     }
     // parse SSE stream
     const reader = res.body.getReader();
@@ -291,33 +353,39 @@ async function sendChat() {
         else if (ev === "reply") {
           typing.remove();
           if (payload.text) addMsg("assistant", esc(payload.text));
-          if (payload.awaiting_approval) addRaw(`<div class="bubble" style="border-color: var(--accent)">💬 Reply <b>“yes”</b> to place this order.</div>`, "msg");
+          if (payload.awaiting_approval) addRaw(`<div class="confirm-note">Reply <strong>“yes”</strong> to place this order.</div>`, "msg");
           if (payload.placed) { addRaw(orderCard(payload.placed), "msg"); refreshOrder(); }
         } else if (ev === "error") {
           typing.remove();
-          addRaw(`<span class="fail">⚠️ ${esc(payload.message)}</span>`, "trace");
+          addRaw(`${esc(payload.message)}`, "trace error-line");
         }
       }
     }
   } catch (err) {
     typing.remove();
-    addRaw(`<span class="fail">⚠️ ${esc(err.message)}</span>`, "trace");
+    addRaw(`${esc(err.message)}`, "trace error-line");
   } finally {
     typing.remove();
-    $("sendBtn").disabled = false;
-    input.disabled = false;
+    setComposerBusy(false);
     input.focus();
     refreshCart();
   }
 }
 
-$("sendBtn").addEventListener("click", sendChat);
+$("sendBtn").addEventListener("click", () => sendChat());
 $("chatInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     sendChat();
   }
 });
+$("chatInput").addEventListener("input", (e) => {
+  e.target.style.height = "auto";
+  e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+});
+document.querySelectorAll(".suggestion").forEach((b) =>
+  b.addEventListener("click", () => sendChat(b.dataset.prompt)),
+);
 
 /* ---------------- cart panel ---------------- */
 
@@ -327,22 +395,24 @@ async function refreshCart() {
     const res = await api("/api/cart");
     const c = await res.json();
     if (c.empty) {
-      $("cartBody").innerHTML = `<p class="muted">Cart is empty.</p>`;
+      $("cartBody").innerHTML = `<p class="empty-state">Your cart is empty. Ask Genie for a meal to get started.</p>`;
       return;
     }
     const rows = (c.items || [])
       .map((i) => `<div class="row"><span>${esc(i.name)} × ${i.quantity}</span><span>${fmtRup(i.line_total)}</span></div>`)
       .join("");
     const flags = [];
-    if (c.requires_extra_confirmation) flags.push(`<div class="flag">⚠️ Above ₹2,000 — extra confirmation needed</div>`);
-    if (c.budget_exceeded) flags.push(`<div class="flag">💡 Above your budget</div>`);
+    if (c.requires_extra_confirmation) flags.push(`<div><span class="flag">Above ₹2,000 — second confirmation needed</span></div>`);
+    if (c.budget_exceeded) flags.push(`<div><span class="flag">Above the budget in your profile</span></div>`);
+    const guardDiet = DIET_LABELS[c.guard?.diet] || c.guard?.diet || "No restriction";
+    const guardAllergens = (c.guard?.allergens || []).length ? ` · avoiding ${esc(c.guard.allergens.join(", "))}` : "";
     $("cartBody").innerHTML = `
-      <p><b>${esc(c.restaurant_name)}</b> · cart v${c.cart_version}</p>
+      <p><strong>${esc(c.restaurant_name)}</strong></p>
       ${rows}
       <div class="row total"><span>Total</span><span>${fmtRup(c.total)}</span></div>
-      <div class="row"><span class="muted">ETA</span><span>${c.eta_minutes} min</span></div>
+      <div class="row"><span class="muted">Estimated arrival</span><span>${c.eta_minutes} min</span></div>
       ${flags.join("")}
-      <p class="muted" style="margin-top:6px">guard: ${esc(c.guard?.diet || "any")}${(c.guard?.allergens || []).length ? ", avoid " + esc(c.guard.allergens.join(", ")) : ""}</p>`;
+      <p class="guard-line">Checked against: ${esc(guardDiet)}${guardAllergens}</p>`;
   } catch {
     /* panel is best-effort */
   }
@@ -351,6 +421,13 @@ async function refreshCart() {
 /* ---------------- order panel ---------------- */
 
 const STEPS = ["placed", "accepted", "preparing", "out_for_delivery", "delivered"];
+const STEP_LABELS = {
+  placed: "Order placed",
+  accepted: "Accepted by restaurant",
+  preparing: "Preparing",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+};
 
 async function refreshOrder() {
   if (!state.token) return;
@@ -358,26 +435,26 @@ async function refreshOrder() {
     const res = await api("/api/orders");
     const o = await res.json();
     if (o.none || !o.order_id) {
-      $("orderBody").innerHTML = `<p class="muted">No active order.</p>`;
+      $("orderBody").innerHTML = `<p class="empty-state">No active order.</p>`;
       return;
     }
     let stepsHtml;
     if (o.status === "cancelled") {
-      stepsHtml = `<ul class="steps"><li class="cancel"><span class="dot"></span> cancelled — refund initiated</li></ul>`;
+      stepsHtml = `<ul class="steps"><li class="cancel"><span class="dot"></span> Cancelled — refund initiated</li></ul>`;
     } else {
       const current = STEPS.indexOf(o.status);
       stepsHtml =
         `<ul class="steps">` +
         STEPS.map(
           (s, i) =>
-            `<li class="${i < current ? "done" : i === current ? "done current" : ""}"><span class="dot"></span> ${s.replace(/_/g, " ")}</li>`,
+            `<li class="${i < current ? "done" : i === current ? "done current" : ""}"><span class="dot"></span> ${STEP_LABELS[s]}</li>`,
         ).join("") +
         `</ul>`;
     }
     $("orderBody").innerHTML = `
-      <p><b>${esc(o.order_id)}</b> · ${esc(o.restaurant_name)} · ${fmtRup(o.total)}</p>
+      <p><strong>${esc(o.order_id)}</strong> · ${esc(o.restaurant_name)} · ${fmtRup(o.total)}</p>
       ${stepsHtml}
-      ${o.status !== "delivered" && o.status !== "cancelled" ? `<p class="muted">${o.minutes_remaining} min remaining · ${o.can_cancel ? "cancellable" : "no longer cancellable"}</p>` : ""}`;
+      ${o.status !== "delivered" && o.status !== "cancelled" ? `<p class="muted">${o.minutes_remaining} min remaining · ${o.can_cancel ? "can still be cancelled" : "no longer cancellable"}</p>` : ""}`;
     // keep polling while active
     clearInterval(state.orderPoll);
     if (o.status !== "delivered" && o.status !== "cancelled") {
@@ -401,18 +478,20 @@ async function refreshOrder() {
     try {
       const mod = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
       state.sb = mod.createClient(state.cfg.supabaseUrl, state.cfg.supabaseAnonKey);
-      $("accountNote").textContent = "Email + password auth via Supabase.";
+      $("accountNote").textContent = "Use your email and password, or continue as a guest.";
     } catch {
-      $("accountNote").textContent = "Supabase SDK failed to load — use Guest demo.";
+      $("accountNote").textContent = "Account sign-in could not be loaded. You can continue as a guest.";
     }
   } else {
-    $("tabAccount").style.display = "none";
+    $("tabAccountBtn").style.display = "none";
   }
-  // resume a guest session after reload
+  // resume a session after reload
   const tok = sessionStorage.getItem("tg_token");
   const mode = sessionStorage.getItem("tg_mode") || "guest";
   if (tok) {
+    let profile = {};
+    try { profile = JSON.parse(sessionStorage.getItem("tg_profile") || "{}"); } catch { profile = {}; }
     state.token = tok;
-    enterApp(tok, mode, {});
+    enterApp(tok, mode, profile);
   }
 })();

@@ -8,3 +8,5 @@ logs/
 eval-report*.json
 .DS_Store
 *.zip
+*.pem
+
