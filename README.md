@@ -1,11 +1,11 @@
 # Twiggy Genie — Genie Guard
 
-> **Live web app (Genie chat + cart panel):** <https://unfortunately-lounge-operating-hall.trycloudflare.com/>  
+> **Live web app (Genie chat + cart panel):** <https://twiggy.omdev.online/>  
 > **Public repository:** <https://github.com/HiwarkhedePrasad/twiggy-genie>  
-> **Live HTTPS MCP endpoint (hosted on AWS EC2, us-east-1):** `https://unfortunately-lounge-operating-hall.trycloudflare.com/mcp`  
-> **Test token endpoint:** `POST https://unfortunately-lounge-operating-hall.trycloudflare.com/api/eval/token`
+> **Live HTTPS MCP endpoint (hosted on AWS EC2, us-east-1):** `https://twiggy.omdev.online/mcp`  
+> **Test token endpoint:** `POST https://twiggy.omdev.online/api/eval/token`
 >
-> Two ways to use the web app: **Guest demo** (one click — mints a fresh user via the organizer token endpoint) or **sign up / log in** with email + password (Supabase). Test account: `demo@twiggy.dev` / `twiggy12345` (veg, peanut allergy, Bengaluru, ₹400). Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service behind a cloudflared tunnel (no inbound ports); both services auto-start on reboot, and the current tunnel URL can be fetched on the instance with `twiggy-url`.
+> Two ways to use the web app: **Guest demo** (one click — mints a fresh user via the organizer token endpoint) or **sign up / log in** with email + password (Supabase). Test account: `demo@twiggy.dev` / `twiggy12345` (veg, peanut allergy, Bengaluru, ₹400). Get a token with the JSON profile shown below and send it as `Authorization: Bearer <token>` on every `/mcp` request. The server runs as a systemd service behind a **named cloudflared tunnel** on the permanent hostname `twiggy.omdev.online` (no inbound ports; both services auto-start on reboot and the hostname never rotates).
 
 A food-ordering **MCP server** (TypeScript / Node 22) fronted by a two-agent guard:
 
